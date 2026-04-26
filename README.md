@@ -11,6 +11,24 @@ It uses `yfinance` for price, volume, and fundamental data, then filters for:
 - Volume ratio above 2x the 20-day average
 - RSI above 50
 
+The Yahoo MCP Research tab uses the Yahoo Finance MCP server from:
+
+```text
+https://github.com/Alex2Yang97/yahoo-finance-mcp
+```
+
+It implements:
+
+- Top 10 biggest gains and dips
+- Historical stock prices
+- Stock information
+- Finance news
+- Stock actions
+- Financial statements
+- Holder information
+- Options expiration dates and option chains
+- Stock recommendations and upgrades/downgrades
+
 ## Run
 
 ```bash
@@ -25,6 +43,21 @@ Then open:
 ```text
 http://localhost:8501
 ```
+
+By default, the app starts the MCP server with:
+
+```bash
+uvx --from git+https://github.com/Alex2Yang97/yahoo-finance-mcp yahoo-finance-mcp
+```
+
+If you need a different MCP launch command, set:
+
+```bash
+export YAHOO_MCP_COMMAND="uvx"
+export YAHOO_MCP_ARGS="--from git+https://github.com/Alex2Yang97/yahoo-finance-mcp yahoo-finance-mcp"
+```
+
+If MCP cannot start, the app shows a warning and falls back to local `yfinance` calls.
 
 ## Rate Limit Notes
 
