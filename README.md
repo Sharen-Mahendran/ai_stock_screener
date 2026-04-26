@@ -1,6 +1,6 @@
-# Stock Screener UI
+# AI Stock Screener
 
-Browser-based Python stock screener for either:
+Streamlit-based Python stock screener for either:
 
 - Indian NSE stocks from the Nifty 500 universe
 - US NYSE-listed stocks
@@ -29,13 +29,36 @@ It implements:
 - Options expiration dates and option chains
 - Stock recommendations and upgrades/downgrades
 
+## Project Structure
+
+```text
+ai_stock_screener/
+├── docs/
+├── src/
+│   └── ai_stock_screener/
+│       ├── __init__.py
+│       ├── app.py
+│       ├── screener.py
+│       └── yahoo_mcp.py
+├── tests/
+├── pyproject.toml
+├── requirements.txt
+├── streamlit_app.py
+└── README.md
+```
+
+- `streamlit_app.py` is the Streamlit entrypoint.
+- `src/ai_stock_screener/app.py` contains the UI.
+- `src/ai_stock_screener/screener.py` contains the screening logic.
+- `src/ai_stock_screener/yahoo_mcp.py` contains Yahoo MCP and yfinance fallback logic.
+
 ## Run
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run app.py --server.port 8501
+streamlit run streamlit_app.py --server.port 8501
 ```
 
 Then open:
@@ -58,6 +81,20 @@ export YAHOO_MCP_ARGS="--from git+https://github.com/Alex2Yang97/yahoo-finance-m
 ```
 
 If MCP cannot start, the app shows a warning and falls back to local `yfinance` calls.
+
+## Development
+
+Install the package in editable mode when working on imports or tests:
+
+```bash
+pip install -e .
+```
+
+Run a syntax check:
+
+```bash
+python3 -m compileall streamlit_app.py src
+```
 
 ## Rate Limit Notes
 

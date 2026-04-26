@@ -5,7 +5,7 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from screener import (
+from ai_stock_screener.screener import (
     ScreenConfig,
     fetch_quote_fields,
     get_nifty_500_symbols,
@@ -14,7 +14,7 @@ from screener import (
     rank_results,
     technical_candidates,
 )
-from yahoo_mcp import (
+from ai_stock_screener.yahoo_mcp import (
     FINANCIAL_TYPES,
     HOLDER_TYPES,
     RECOMMENDATION_TYPES,
