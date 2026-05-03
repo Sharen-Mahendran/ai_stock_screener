@@ -11,6 +11,7 @@ from ai_stock_screener.screener import (
     get_nifty_500_symbols,
     get_nyse_symbols,
     normalize_custom_symbols,
+    performance_table,
     rank_results,
     technical_candidates,
 )
@@ -24,6 +25,60 @@ from ai_stock_screener.yahoo_mcp import (
     run_yahoo_tool,
     top_price_movers,
 )
+
+
+INDEX_SYMBOLS = {
+    "Nifty 50": "^NSEI",
+    "Bank Nifty": "^NSEBANK",
+    "Nifty IT": "^CNXIT",
+    "Nifty Midcap 100": "^CNXMIDCAP",
+    "S&P 500": "^GSPC",
+    "Nasdaq": "^IXIC",
+    "Dow Jones": "^DJI",
+    "Russell 2000": "^RUT",
+}
+
+TRENDING_SYMBOLS = {
+    "Nifty 500": {
+        "Reliance": "RELIANCE.NS",
+        "TCS": "TCS.NS",
+        "HDFC Bank": "HDFCBANK.NS",
+        "Infosys": "INFY.NS",
+        "SBI": "SBIN.NS",
+        "ICICI Bank": "ICICIBANK.NS",
+    },
+    "NYSE": {
+        "Apple": "AAPL",
+        "Microsoft": "MSFT",
+        "Nvidia": "NVDA",
+        "Tesla": "TSLA",
+        "JPMorgan": "JPM",
+        "Coca-Cola": "KO",
+    },
+}
+
+SECTOR_SYMBOLS = {
+    "Nifty 500": {
+        "IT": "^CNXIT",
+        "Pharma": "^CNXPHARMA",
+        "Energy": "^CNXENERGY",
+        "Auto": "^CNXAUTO",
+        "Bank": "^NSEBANK",
+        "FMCG": "^CNXFMCG",
+        "Realty": "^CNXREALTY",
+        "Metal": "^CNXMETAL",
+    },
+    "NYSE": {
+        "Technology": "XLK",
+        "Healthcare": "XLV",
+        "Energy": "XLE",
+        "Financials": "XLF",
+        "Industrials": "XLI",
+        "Consumer Staples": "XLP",
+        "Real Estate": "XLRE",
+        "Materials": "XLB",
+    },
+}
 
 
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
@@ -54,6 +109,11 @@ def format_results(df: pd.DataFrame) -> pd.DataFrame:
 @st.cache_data(ttl=5 * 60, show_spinner=False)
 def cached_price_movers(tickers: tuple[str, ...], period: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     return top_price_movers(tickers, period=period, top_n=10)
+
+
+@st.cache_data(ttl=5 * 60, show_spinner=False)
+def cached_performance_table(symbols: dict[str, str], period: str) -> pd.DataFrame:
+    return performance_table(symbols, period=period)
 
 
 @st.cache_data(ttl=5 * 60, show_spinner=False)
@@ -95,9 +155,41 @@ def render_screener() -> None:
         max_tickers = st.slider("Max tickers per scan", 25, 500, 120, 25)
         top_n = st.slider("Top results", 5, 100, 25, 5)
         refresh_seconds = st.slider("UI refresh interval seconds", 60, 900, 300, 60)
-        max_pe = st.number_input("Max P/E", min_value=1.0, max_value=100.0, value=20.0, step=1.0)
-        min_volume_ratio = st.number_input("Min volume ratio", min_value=1.0, max_value=20.0, value=2.0, step=0.25)
-        min_rsi = st.number_input("Min RSI", min_value=0.0, max_value=100.0, value=50.0, step=1.0)
+        max_pe = st.number_input(
+            "Max P/E",
+            min_value=1.0,
+            max_value=100.0,
+            value=20.0,
+            step=1.0,
+            help=(
+                "Keeps only stocks with a price-to-earnings ratio below this value. "
+                "Lower values favor cheaper valuations, but may exclude growth stocks."
+            ),
+        )
+        min_volume_ratio = st.number_input(
+            "Min volume ratio",
+            min_value=1.0,
+            max_value=20.0,
+            value=2.0,
+            step=0.25,
+            help=(
+                "Keeps only stocks whose latest volume is at least this many times "
+                "their average volume over the previous 20 trading days. "
+                "For example, 2.0 means today's volume must be at least 2x normal."
+            ),
+        )
+        min_rsi = st.number_input(
+            "Min RSI",
+            min_value=0.0,
+            max_value=100.0,
+            value=50.0,
+            step=1.0,
+            help=(
+                "Keeps only stocks with RSI above this value. RSI measures recent price momentum "
+                "from 0 to 100; values above 50 suggest positive momentum, while values above 70 "
+                "can indicate an overbought stock."
+            ),
+        )
         run_scan = st.button("Run scan", type="primary", use_container_width=True)
 
     st.caption(
@@ -191,6 +283,115 @@ def render_screener() -> None:
 
         csv = format_results(results).to_csv(index=False).encode("utf-8")
         st.download_button("Download CSV", csv, "stock_screener_results.csv", "text/csv")
+
+
+def render_market_intelligence() -> None:
+    """Aftermarkets-inspired dashboard using public Yahoo Finance data."""
+    st.header("Market Intelligence")
+    st.caption(
+        "Inspired by Aftermarkets' market dashboard: index snapshot, trending names, "
+        "sector performance, top movers, and a compact breadth pulse."
+    )
+
+    with st.sidebar:
+        st.header("Market Intelligence")
+        market = st.radio("Market", ["Nifty 500", "NYSE"], horizontal=True, key="intelligence_market")
+        period = st.selectbox("Performance period", ["1d", "5d", "1mo", "3mo"], index=1)
+        mover_limit = st.slider("Mover scan size", 10, 200, 60, 10, key="intelligence_mover_limit")
+
+    index_symbols = {
+        name: symbol
+        for name, symbol in INDEX_SYMBOLS.items()
+        if (market == "Nifty 500" and ("Nifty" in name or symbol.startswith("^CNX")))
+        or (market == "NYSE" and name in {"S&P 500", "Nasdaq", "Dow Jones", "Russell 2000"})
+    }
+
+    try:
+        with st.spinner("Loading index snapshot..."):
+            index_frame = cached_performance_table(index_symbols, period)
+    except Exception as exc:
+        st.error(f"Could not load index snapshot: {exc}")
+        index_frame = pd.DataFrame()
+
+    if not index_frame.empty:
+        metric_cols = st.columns(min(4, len(index_frame)))
+        for col, (_, row) in zip(metric_cols, index_frame.head(4).iterrows(), strict=False):
+            col.metric(
+                row["Name"],
+                f"{row['Latest']:,.2f}",
+                f"{row['Change %']:+.2f}%",
+            )
+
+    try:
+        with st.spinner("Loading trending symbols and sector performance..."):
+            trending_frame = cached_performance_table(TRENDING_SYMBOLS[market], period)
+            sector_frame = cached_performance_table(SECTOR_SYMBOLS[market], period)
+    except Exception as exc:
+        st.error(f"Could not load market intelligence tables: {exc}")
+        trending_frame = pd.DataFrame()
+        sector_frame = pd.DataFrame()
+
+    left_col, right_col = st.columns(2)
+    with left_col:
+        st.subheader("Trending Stocks")
+        if trending_frame.empty:
+            st.info("No trending stock data returned.")
+        else:
+            st.dataframe(
+                trending_frame,
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "Latest": st.column_config.NumberColumn(format="%.2f"),
+                    "Change %": st.column_config.NumberColumn(format="%+.2f%%"),
+                },
+            )
+
+    with right_col:
+        st.subheader("Sectors")
+        if sector_frame.empty:
+            st.info("No sector data returned.")
+        else:
+            st.dataframe(
+                sector_frame,
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "Latest": st.column_config.NumberColumn(format="%.2f"),
+                    "Change %": st.column_config.NumberColumn(format="%+.2f%%"),
+                },
+            )
+
+    st.subheader("Top Movers")
+    try:
+        mover_tickers = cached_universe(market)[:mover_limit]
+        gainers, losers = cached_price_movers(tuple(mover_tickers), period)
+        gain_col, dip_col = st.columns(2)
+        gain_col.markdown("**Gainers**")
+        gain_col.dataframe(gainers, hide_index=True, use_container_width=True)
+        dip_col.markdown("**Dips**")
+        dip_col.dataframe(losers, hide_index=True, use_container_width=True)
+    except Exception as exc:
+        st.error(f"Could not calculate top movers: {exc}")
+        gainers = pd.DataFrame()
+        losers = pd.DataFrame()
+
+    st.subheader("Market Pulse")
+    pulse_source = pd.concat(
+        [frame for frame in [trending_frame, sector_frame, gainers, losers] if not frame.empty],
+        ignore_index=True,
+    )
+    if pulse_source.empty or "Change %" not in pulse_source.columns:
+        st.info("No market pulse data available.")
+    else:
+        advances = int((pulse_source["Change %"] > 0).sum())
+        declines = int((pulse_source["Change %"] < 0).sum())
+        flat = int((pulse_source["Change %"] == 0).sum())
+        pulse_cols = st.columns(4)
+        pulse_cols[0].metric("Advances", advances)
+        pulse_cols[1].metric("Declines", declines)
+        pulse_cols[2].metric("Flat", flat)
+        pulse_cols[3].metric("Last updated", datetime.now().strftime("%H:%M:%S"))
 
 
 def render_yahoo_research() -> None:
@@ -334,9 +535,11 @@ def main() -> None:
     st.title("NSE / NYSE Stock Screener")
 
     with st.sidebar:
-        view = st.radio("View", ["Scanner", "Yahoo MCP Research"])
+        view = st.radio("View", ["Market Intelligence", "Scanner", "Yahoo MCP Research"])
 
-    if view == "Scanner":
+    if view == "Market Intelligence":
+        render_market_intelligence()
+    elif view == "Scanner":
         render_screener()
     else:
         render_yahoo_research()

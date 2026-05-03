@@ -102,6 +102,41 @@ def fetch_history(tickers: list[str], period: str = "3mo") -> pd.DataFrame:
     )
 
 
+def performance_table(symbols: dict[str, str], period: str = "5d") -> pd.DataFrame:
+    """Return recent price performance for a display-name to Yahoo-symbol map."""
+    if not symbols:
+        return pd.DataFrame()
+
+    tickers = list(symbols.values())
+    history = fetch_history(tickers, period=period)
+    close = _extract_field(history, "Close", tickers)
+    if close.empty:
+        return pd.DataFrame()
+
+    rows = []
+    symbol_to_name = {symbol: name for name, symbol in symbols.items()}
+    for symbol in close.columns:
+        prices = close[symbol].dropna()
+        if len(prices) < 2:
+            continue
+
+        start_price = float(prices.iloc[0])
+        latest_price = float(prices.iloc[-1])
+        if start_price <= 0 or not all(math.isfinite(value) for value in [start_price, latest_price]):
+            continue
+
+        rows.append(
+            {
+                "Name": symbol_to_name.get(symbol, symbol),
+                "Symbol": symbol,
+                "Latest": latest_price,
+                "Change %": ((latest_price - start_price) / start_price) * 100,
+            }
+        )
+
+    return pd.DataFrame(rows).sort_values("Change %", ascending=False).reset_index(drop=True)
+
+
 def technical_candidates(tickers: list[str], config: ScreenConfig) -> pd.DataFrame:
     history = fetch_history(tickers)
     close = _extract_field(history, "Close", tickers)
